@@ -1,0 +1,50 @@
+# Baut Datenschutz + Impressum als Webseite. Den Namen setzt erst dieser Lauf aus dem Geheimnis ANBIETER_NAME ein.
+name: Seite
+on:
+  push:
+    branches: [main]
+    paths: [DATENSCHUTZ.md, IMPRESSUM.md, .github/workflows/seite.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seiten bauen (noindex)
+        env:
+          NAME: ${{ secrets.ANBIETER_NAME }}
+        run: |
+          [ -n "$NAME" ] || { echo "::error::Geheimnis ANBIETER_NAME fehlt"; exit 1; }
+          pip install -q markdown
+          mkdir site
+          for f in DATENSCHUTZ:datenschutz IMPRESSUM:impressum; do
+            python3 - "${f%%:*}" "${f##*:}" <<'PY'
+          import sys, os, markdown
+          src, out = sys.argv[1], sys.argv[2]
+          t = open(src + ".md", encoding="utf-8").read().replace("{{ANBIETER_NAME}}", os.environ["NAME"])
+          h = markdown.markdown(t)
+          open("site/" + out + ".html", "w", encoding="utf-8").write(
+            '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">'
+            '<title>Hitradar</title><style>body{font:16px/1.5 sans-serif;max-width:42em;margin:1em auto;padding:0 1em}</style>'
+            '</head><body>' + h + '</body></html>')
+          PY
+          done
+          printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  veroeffentlichen:
+    needs: bauen
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
